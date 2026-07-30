@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shambhavi Puttane — Work Log</title>
+<style>
+  :root{
+    --bg:#FAFAF8; --surface:#FFFFFF; --ink:#1A1A17; --muted:#5F5F57;
+    --line:#E7E6E0; --accent:#B4531F; --code-bg:#F4F2EC;
+    --font-serif:Georgia,"Iowan Old Style","Times New Roman",serif;
+    --font-sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --font-mono:ui-monospace,"SF Mono","Cascadia Code","Roboto Mono",Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{--bg:#141310; --surface:#1B1A16; --ink:#ECEAE2; --muted:#9C978A;
+      --line:#2A2822; --accent:#E08A4E; --code-bg:#211F1A;}
+  }
+  :root[data-theme="light"]{--bg:#FAFAF8; --surface:#FFFFFF; --ink:#1A1A17; --muted:#5F5F57; --line:#E7E6E0; --accent:#B4531F; --code-bg:#F4F2EC;}
+  :root[data-theme="dark"]{--bg:#141310; --surface:#1B1A16; --ink:#ECEAE2; --muted:#9C978A; --line:#2A2822; --accent:#E08A4E; --code-bg:#211F1A;}
+  *{box-sizing:border-box;}
+  body{background:var(--bg);color:var(--ink);font-family:var(--font-serif);line-height:1.7;margin:0;font-size:1.05rem;}
+  .wrap{max-width:680px;margin:0 auto;padding:clamp(2rem,5vw,4rem) clamp(1.1rem,4vw,1.5rem) 5rem;}
+  a{color:var(--accent);}
+  a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  header.site{font-family:var(--font-sans);border-bottom:1px solid var(--line);padding-bottom:1.3rem;margin-bottom:2.5rem;}
+  header.site .nm{font-weight:650;font-size:1.05rem;letter-spacing:-.01em;}
+  header.site .links{display:flex;flex-wrap:wrap;gap:.4rem 1.1rem;margin-top:.5rem;font-size:.82rem;font-family:var(--font-mono);}
+  header.site .links span{color:var(--muted);}
+  .eyebrow{font-family:var(--font-mono);font-size:.74rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin:0 0 .6rem;}
+  h1{font-size:clamp(1.7rem,4.2vw,2.3rem);line-height:1.18;letter-spacing:-.02em;margin:.1rem 0 .3rem;text-wrap:balance;}
+  .meta{font-family:var(--font-sans);color:var(--muted);font-size:.85rem;margin:0 0 2rem;}
+  h2{font-family:var(--font-sans);font-size:1.15rem;letter-spacing:-.01em;margin:2.4rem 0 .6rem;}
+  p{margin:0 0 1.1rem;}
+  ul{margin:0 0 1.1rem;padding-left:1.2rem;}
+  li{margin:.35rem 0;}
+  code{font-family:var(--font-mono);font-size:.9em;background:var(--code-bg);padding:.1em .35em;border-radius:4px;}
+  pre{background:var(--code-bg);border:1px solid var(--line);border-radius:8px;padding:1rem 1.1rem;overflow-x:auto;font-family:var(--font-mono);font-size:.85rem;line-height:1.5;margin:0 0 1.3rem;}
+  blockquote{border-left:3px solid var(--accent);margin:0 0 1.3rem;padding:.2rem 0 .2rem 1.1rem;color:var(--muted);font-style:italic;}
+  .note{font-family:var(--font-sans);font-size:.85rem;color:var(--muted);background:var(--code-bg);border:1px solid var(--line);border-radius:8px;padding:.9rem 1.1rem;margin:2.5rem 0 0;}
+  hr{border:none;border-top:1px solid var(--line);margin:2.2rem 0;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="site">
+    <div class="nm">Shambhavi Puttane</div>
+    <div class="links">
+      <a href="https://github.com/Sham-puttane">github.com/Sham-puttane</a>
+      <a href="https://www.linkedin.com/in/shambhavi-puttane">linkedin.com/in/shambhavi-puttane</a>
+      <span>MS Data Science, Arizona State University</span>
+    </div>
+  </header>
+
+  <article>
+    <p class="eyebrow">Work log · Inference infrastructure</p>
+    <h1>Getting GPU-class latency out of Intel Gaudi for a production table-querying assistant</h1>
+    <p class="meta">Arizona State University, Decision Theater Network</p>
+
+    <p>At ASU's Decision Theater, I built and operate a table-querying assistant that lets non-technical teams — including Arizona census and metro-planning groups — ask questions of large structured datasets in plain English. Under the hood it runs a TableGPT-based model behind a RAG layer, served through FastAPI. The interesting constraint was the hardware: instead of GPUs, we were serving on <strong>Intel Gaudi (HPU) accelerators</strong>, and the assistant had to feel interactive for people clicking through it live.</p>
+
+    <p>This is a short log of how I closed most of the gap to GPU-class latency, and the part that was genuinely hard to debug.</p>
+
+    <h2>The target</h2>
+    <p>The bar was simple to state and annoying to hit: responses fast enough that a planner asking a follow-up question doesn't lose their train of thought. On our first honest measurement, Gaudi inference was well off GPU latency for the same model. The job was to find where the time was going and give it back.</p>
+
+    <h2>What moved the needle</h2>
+    <ul>
+      <li><strong>Precision.</strong> Moving the model to <code>BF16</code> / <code>FP16</code> was the biggest single lever for throughput on the HPU. Most of the model tolerated it well.</li>
+      <li><strong>Quantization</strong> on the heavier layers to shrink memory traffic, which on this accelerator was as much the bottleneck as raw compute.</li>
+      <li><strong>Pipeline parallelism</strong> to keep the accelerator busy across stages instead of stalling on a single long step.</li>
+    </ul>
+    <p>Together these got us to roughly <strong>90% of GPU-equivalent latency</strong> for production-grade responses — good enough that the assistant reads as instant to the people using it.</p>
+
+    <h2>The bug that cost me the most time</h2>
+    <p>The throughput wins came with a trap. After switching precision, the pipeline still <em>ran</em> — no crash, no error — but a subset of answers quietly got worse. Numeric-heavy queries started returning results that were subtly, confidently wrong. Everything green, output plausible, output incorrect.</p>
+    <p>What made it hard:</p>
+    <ul>
+      <li>It was <strong>silent</strong>. Nothing failed. A test that only checks "did it return a result" passes every time. You have to check whether the result is actually <em>correct</em>, which is a different and harder thing to test.</li>
+      <li>It was <strong>intermittent</strong> — only certain inputs tripped it, so it looked like model quality noise rather than a systems bug.</li>
+      <li>The precision change and the pipeline-parallel change landed close together, so causation was tangled.</li>
+    </ul>
+    <p>How I worked it out:</p>
+    <ul>
+      <li>Pinned the two changes apart and re-ran, isolating that the divergence tracked the <strong>precision</strong> change, not the parallelism.</li>
+      <li>Compared intermediate activations between the full-precision and reduced-precision runs on the failing inputs, rather than only comparing final outputs, to find <em>where</em> the paths separated.</li>
+      <li>Traced it to specific numerically sensitive operations that shouldn't have been living in reduced precision, and kept those in higher precision while leaving the rest of the model fast.</li>
+      <li>Added a correctness check into the eval loop — comparing outputs against a trusted reference, not just asserting a response came back — so a regression like this surfaces loudly next time instead of silently.</li>
+    </ul>
+
+    <blockquote>The lesson I took: on inference infra, "the test passed" and "the output is correct" are not the same claim, and precision work is exactly where they come apart.</blockquote>
+
+    <h2>What I'd do next</h2>
+    <p>Better per-op precision profiling up front instead of discovering the sensitive ops by bisection, and a standing correctness harness that runs on every infra change, so throughput work never quietly trades away accuracy.</p>
+
+    <p class="note">This is a work log of real project work at ASU Decision Theater. If you're at a lab or team working on inference/training infrastructure, I'd love to talk — I'm most interested in the systems that make good research move faster.</p>
+  </article>
+</div>
+</body>
+</html>
